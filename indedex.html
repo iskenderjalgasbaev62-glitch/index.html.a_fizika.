@@ -1,0 +1,211 @@
+from flask import Flask, render_template_string, request, send_file
+from pptx import Presentation
+from pptx.util import Inches, Pt
+from pptx.dml.color import RGBColor
+from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
+import os
+
+app = Flask(__name__)
+
+# --- SAZLAWLAR ---
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+UPLOAD_FOLDER = os.path.join(BASE_DIR, "uploads")
+if not os.path.exists(UPLOAD_FOLDER):
+    os.makedirs(UPLOAD_FOLDER)
+
+# Tiller hám terminler
+LANG_MAP = {
+    "kaa": {"reja": "REJE", "refs": "PAYDALANIW USHUN ADEBIYATLAR"},
+    "uz": {"reja": "REJA", "refs": "FOYDALANILGAN ADABIYOTLAR"},
+    "ru": {"reja": "ПЛАН", "refs": "ПОЛЕЗНЫЕ ЛИТЕРАТУРЫ"},
+    "en": {"reja": "OUTLINE", "refs": "REFERENCES"}
+}
+
+# Reńler hám Temalar
+THEMES = {
+    "blue": {"t_bg": [12, 36, 97], "c_bg": [255, 255, 255], "text": [255, 255, 255]},
+    "black": {"t_bg": [0, 0, 0], "c_bg": [255, 255, 255], "text": [255, 255, 255]},
+    "green": {"t_bg": [0, 100, 0], "c_bg": [255, 255, 255], "text": [255, 255, 255]},
+    "yellow": {"t_bg": [255, 255, 0], "c_bg": [0, 100, 0], "text": [0, 100, 0]}
+}
+
+def apply_style(shape, size, color, bold=False, align=PP_ALIGN.CENTER):
+    shape.text_frame.vertical_anchor = MSO_ANCHOR.MIDDLE
+    shape.text_frame.word_wrap = True
+    for paragraph in shape.text_frame.paragraphs:
+        paragraph.alignment = align
+        for run in paragraph.runs:
+            run.font.size = size
+            run.font.bold = bold
+            run.font.name = 'Arial'
+            run.font.color.rgb = color
+
+def set_slide_bg(slide, color):
+    slide.background.fill.solid()
+    slide.background.fill.fore_color.rgb = RGBColor(*color)
+
+# --- WEB INTERFEYS (Professional Dizayn) ---
+HTML_TEMPLATE = """
+<!DOCTYPE html>
+<html lang="kaa">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>1A Fizika - Professional PPTX</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        :root { --primary: #4834d4; --secondary: #686de0; --accent: #eb4d4b; }
+        body {
+            font-family: 'Segoe UI', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh; margin: 0; display: flex; align-items: center; justify-content: center; padding: 15px;
+        }
+        .card {
+            max-width: 650px; width: 100%; background: rgba(255, 255, 255, 0.96);
+            padding: 35px; border-radius: 30px; box-shadow: 0 25px 50px rgba(0,0,0,0.2);
+        }
+        .header { text-align: center; margin-bottom: 25px; }
+        .header h1 { color: var(--primary); font-size: 30px; margin: 0; display: flex; align-items: center; justify-content: center; gap: 12px; }
+        .header p { color: #636e72; font-size: 14px; margin-top: 5px; }
+        label { display: block; font-weight: 600; margin-top: 15px; margin-bottom: 6px; color: #2d3436; font-size: 14px; }
+        input, textarea, select {
+            width: 100%; padding: 12px; border: 2px solid #eef2f7; border-radius: 12px; font-size: 15px; box-sizing: border-box; transition: 0.3s;
+        }
+        input:focus, textarea:focus { border-color: var(--primary); outline: none; background: #fff; }
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+        .btn {
+            background: linear-gradient(to right, var(--primary), var(--secondary));
+            color: white; border: none; padding: 18px; width: 100%; border-radius: 15px;
+            font-size: 18px; font-weight: bold; cursor: pointer; margin-top: 25px; transition: 0.3s;
+            box-shadow: 0 10px 20px rgba(72, 52, 212, 0.3);
+        }
+        .btn:hover { transform: translateY(-3px); box-shadow: 0 15px 25px rgba(72, 52, 212, 0.4); }
+        .footer { text-align: center; margin-top: 25px; font-size: 12px; color: #b2bec3; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <div class="header">
+            <h1><i class="fas fa-magic"></i> PPTX Generator</h1>
+            <p>1A Fizika Media - Professional Slayd Sisteması</p>
+        </div>
+        <form action="/generate" method="post" enctype="multipart/form-data">
+            <label><i class="fas fa-tag"></i> Slayd Teması:</label>
+            <input type="text" name="title" placeholder="Mavzuni jazın'..." required>
+            <div class="grid">
+                <div>
+                    <label><i class="fas fa-globe"></i> Til:</label>
+                    <select name="lang">
+                        <option value="kaa">Qaraqalpaqsha</option>
+                        <option value="uz">O'zbekcha</option>
+                        <option value="ru">Русский</option>
+                        <option value="en">English</option>
+                    </select>
+                </div>
+                <div>
+                    <label><i class="fas fa-paint-brush"></i> Dizayn:</label>
+                    <select name="theme">
+                        <option value="blue">Ko'k-Oq</option>
+                        <option value="black">Qora-Oq</option>
+                        <option value="green">Yashil-Oq</option>
+                        <option value="yellow">Sariq-Yashil</option>
+                    </select>
+                </div>
+            </div>
+            <label><i class="fas fa-tasks"></i> Reje (Plan):</label>
+            <textarea name="reja" rows="2" placeholder="Rejelerdi kiritin'..."></textarea>
+            <label><i class="fas fa-file-alt"></i> Asosiy matn (5 qatardan bóledi):</label>
+            <textarea name="content" rows="4" placeholder="Barlıq matndi jazın'..." required></textarea>
+            <label><i class="fas fa-image"></i> Rásimler:</label>
+            <input type="file" name="photos" accept="image/*" multiple>
+            <label><i class="fas fa-book"></i> Adabiyotlar:</label>
+            <input type="text" name="refs" placeholder="Dereklardi kiritin'...">
+            <button type="submit" class="btn">🚀 SLAYDNI JÚKLEP ALÍW</button>
+        </form>
+        <div class="footer">© 2026 1A FIZIKA MEDIA</div>
+    </div>
+</body>
+</html>
+"""
+
+@app.route('/')
+def index():
+    return render_template_string(HTML_TEMPLATE)
+
+@app.route('/generate', methods=['POST'])
+def generate():
+    # Windows qáteliklerin (_x000D_) tazalaw
+    title = request.form.get('title', '').replace('\r', '')
+    lang = request.form.get('lang', 'kaa')
+    theme_key = request.form.get('theme', 'blue')
+    reja = request.form.get('reja', '').replace('\r', '')
+    content = request.form.get('content', '').replace('\r', '')
+    refs = request.form.get('refs', '').replace('\r', '')
+    photos = request.files.getlist('photos')
+
+    prs = Presentation()
+    prs.slide_width, prs.slide_height = Inches(13.33), Inches(7.5)
+    th = THEMES[theme_key]
+    l_cfg = LANG_MAP[lang]
+
+    # 1. TEMA
+    s1 = prs.slides.add_slide(prs.slide_layouts[6])
+    set_slide_bg(s1, th['t_bg'])
+    t_box1 = s1.shapes.add_textbox(Inches(1), Inches(2.25), Inches(11.33), Inches(3))
+    t_box1.text = title.upper()
+    apply_style(t_box1, Pt(50), RGBColor(*th['text']), bold=True)
+
+    # 2. REJA
+    if reja:
+        s2 = prs.slides.add_slide(prs.slide_layouts[6])
+        set_slide_bg(s2, th['t_bg'])
+        t_box2 = s2.shapes.add_textbox(Inches(1), Inches(1), Inches(11.33), Inches(5.5))
+        t_box2.text = f"{l_cfg['reja']}:\n\n" + reja.upper()
+        apply_style(t_box2, Pt(28), RGBColor(*th['text']), bold=True)
+
+    # --- 5 QATARDAN BÓLIW ---
+    all_lines = [l.strip() for l in content.split('\n') if l.strip()]
+    content_chunks = [all_lines[i:i + 5] for i in range(0, len(all_lines), 5)]
+    
+    img_paths = []
+    for photo in photos:
+        if photo and photo.filename != '':
+            p_path = os.path.join(UPLOAD_FOLDER, photo.filename)
+            photo.save(p_path)
+            img_paths.append(p_path)
+
+    # 3. MAZMUN
+    total_slides = max(len(content_chunks), len(img_paths))
+    for i in range(total_slides):
+        slide = prs.slides.add_slide(prs.slide_layouts[6])
+        set_slide_bg(slide, th['c_bg'])
+        
+        has_txt = i < len(content_chunks)
+        has_img = i < len(img_paths)
+
+        if has_txt and has_img:
+            t_box = slide.shapes.add_textbox(Inches(0.5), Inches(1), Inches(6.5), Inches(5.5))
+            t_box.text = "\n".join(content_chunks[i])
+            apply_style(t_box, Pt(22), RGBColor(0,0,0), align=PP_ALIGN.LEFT)
+            slide.shapes.add_picture(img_paths[i], Inches(7.5), Inches(1), height=Inches(5.5))
+        elif has_txt:
+            t_box = slide.shapes.add_textbox(Inches(1), Inches(1), Inches(11.33), Inches(5.5))
+            t_box.text = "\n".join(content_chunks[i])
+            apply_style(t_box, Pt(26), RGBColor(0,0,0), align=PP_ALIGN.CENTER)
+        elif has_img:
+            slide.shapes.add_picture(img_paths[i], Inches(3.16), Inches(1), width=Inches(7))
+
+    # 4. ADEBIYATLAR
+    if refs:
+        s_ad = prs.slides.add_slide(prs.slide_layouts[6])
+        set_slide_bg(s_ad, th['c_bg'])
+        t_ad = s_ad.shapes.add_textbox(Inches(1), Inches(1), Inches(11.33), Inches(5.5))
+        t_ad.text = f"{l_cfg['refs']}:\n\n" + refs
+        apply_style(t_ad, Pt(24), RGBColor(0,0,0), align=PP_ALIGN.LEFT)
+
+    output_path = os.path.join(BASE_DIR, "final_presentation.pptx")
+    prs.save(output_path)
+    return send_file(output_path, as_attachment=True)
+
+if __name__ == '__main__':
+    app.run(host='0.0.0.0', port=5000, debug=False)
